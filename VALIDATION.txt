@@ -1,0 +1,28 @@
+URI Bridge 1.0.0 — validation
+Date: 2026-10-29
+
+Package: dev.uribridge
+Version name: 1.0.0; Android version code: 2
+Android minimum / compile / target: 26 / 35 / 35
+
+Final build: assembleDebug, assembleRelease, testDebugUnitTest, lintDebug, lintRelease.
+Result: BUILD SUCCESSFUL.
+Android tests: 35 passed (32 behavior cases across API 26 and 35, 3 native layout checks).
+Python release-tool tests: 5 passed.
+Debug and release Android lint: 0 issues.
+GitHub workflows: actionlint 1.7.12 passed (external ShellCheck was not installed).
+Tag validation: v1.0.0 matches version.properties.
+
+The release signing configuration was exercised with a local test key.
+Verified release APK signature, version, non-debuggable status, and absence of requested permissions.
+Verified key restoration with mode 0600, asset naming, and SHA256SUMS generation.
+No permanent public signing key was generated or included.
+
+The downloadable APK is the debug-signed 1.0.0 test build. Its certificate matches the PoC.
+The GitHub workflow produces the public APK with the repository owner's signing key.
+No repository was created and nothing was published to GitHub.
+The tag workflow has been validated locally, not executed on GitHub.
+Updated device checks in docs/TESTING.md remain to be run before public distribution.
+
+Test APK bytes: 45932
+Test APK SHA-256: f7f9a41b4de88546f4c016e4a74d9d566e136ab9e1293f6d522d88dcf915df4e

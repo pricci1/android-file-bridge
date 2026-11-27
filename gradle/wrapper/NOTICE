@@ -1,0 +1,7 @@
+The unmodified Gradle 8.11.1 wrapper JAR and scripts are distributed under
+the Apache License, Version 2.0. See LICENSE in this directory and the
+license headers in gradlew and gradlew.bat.
+
+Upstream: https://github.com/gradle/gradle/tree/v8.11.1
+This notice applies to the vendored build wrapper, not to the application's
+source license, which the repository owner may choose separately.

@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+def versionInfo = new Properties()
+rootProject.file('version.properties').withInputStream { versionInfo.load(it) }
+def releaseStore = System.getenv('ANDROID_RELEASE_STORE_FILE')
+def releaseSigning = ['ANDROID_RELEASE_STORE_FILE', 'ANDROID_KEYSTORE_PASSWORD',
+                      'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
+def hasSigning = releaseSigning.every { System.getenv(it) }
+if (releaseSigning.any { System.getenv(it) } && !hasSigning) {
+    throw new GradleException('Release signing requires all four ANDROID signing environment variables. See docs/RELEASING.md.')
+}
+
+android {
+    namespace 'dev.uribridge'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.uribridge'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(versionInfo.getProperty('versionCode'))
+        versionName versionInfo.getProperty('versionName')
+    }
+
+    buildFeatures { buildConfig = true }
+
+    signingConfigs {
+        if (hasSigning) {
+            release {
+                storeFile file(releaseStore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            debuggable false
+            if (hasSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'uribridge.screenshots', layout.buildDirectory.dir('reports/screenshots').get().asFile.absolutePath
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

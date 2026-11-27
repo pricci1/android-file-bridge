@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native sRGB output from the OKLCH palette documented in DESIGN.md. -->
+    <color name="primary">#006080</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#17232A</color>
+    <color name="muted">#4D5C65</color>
+    <color name="error">#A32020</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="disabled_surface">#E3E6E8</color>
+    <color name="launcher_background">#006080</color>
+</resources>
