@@ -17,7 +17,7 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'dev.uribridge'
+        applicationId 'cl.tri.filebridge'
         minSdk 26
         targetSdk 35
         versionCode Integer.parseInt(versionInfo.getProperty('versionCode'))

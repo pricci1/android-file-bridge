@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — File Bridge
+
+- Rename the app and system file-picker source to File Bridge (`cl.tri.filebridge`).
+- Stage one file through Android Share, Open with, or the in-app file picker.
+- Remove the manual URI form and separate Paste a URI picker entry.
+
 ## 1.0.0
 
 - Minimal native interface with Paste, Import, and a scrolling file list.

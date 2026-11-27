@@ -64,7 +64,7 @@ def package_apk(apk, output, root=ROOT):
         if "AndroidManifest.xml" not in archive.namelist() or "classes.dex" not in archive.namelist():
             raise ValueError("Input is not an Android application APK")
     output.mkdir(parents=True, exist_ok=True)
-    target = output / ("uri-bridge-" + version + ".apk")
+    target = output / ("file-bridge-" + version + ".apk")
     if target.exists() or (output / "SHA256SUMS").exists():
         raise ValueError("Release output already exists; use a fresh directory")
     shutil.copyfile(apk, target)

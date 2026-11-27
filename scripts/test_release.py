@@ -47,7 +47,7 @@ class ReleaseTests(unittest.TestCase):
             archive.writestr("AndroidManifest.xml", "fixture")
             archive.writestr("classes.dex", b"fixture")
         target = release.package_apk(apk, self.root / "dist", self.root)
-        self.assertEqual("uri-bridge-1.0.0.apk", target.name)
+        self.assertEqual("file-bridge-1.0.0.apk", target.name)
         expected = hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name + "\n"
         self.assertEqual(expected, (target.parent / "SHA256SUMS").read_text())
         with self.assertRaises(ValueError):

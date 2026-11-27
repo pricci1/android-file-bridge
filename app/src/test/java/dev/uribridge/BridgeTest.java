@@ -3,12 +3,12 @@ package dev.uribridge;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
-import android.app.Activity;
-import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.net.Uri;
@@ -62,18 +62,13 @@ public class BridgeTest {
     }
 
     @Test public void onlyContentUrisAreAccepted() {
-        assertEquals("provider", FileStore.parse(" content://provider/item/1 ").getAuthority());
         for (String value : Arrays.asList("file:///etc/passwd", "https://example.com/a", "content:///a", "hello")) {
-            assertThrows(IllegalArgumentException.class, () -> FileStore.parse(value));
+            assertThrows(IllegalArgumentException.class,
+                    () -> store.importUri(Uri.parse(value), null, new CancellationSignal()));
         }
     }
 
-    @Test public void mimeFilteringHonorsBaseAndAlternatives() {
-        assertTrue(MimeTypes.accepts("image/jpeg", "image/*", null));
-        assertFalse(MimeTypes.accepts("text/plain", "image/*", null));
-        assertTrue(MimeTypes.accepts("application/pdf", "*/*", new String[]{"image/*", "application/pdf"}));
-        assertFalse(MimeTypes.accepts("text/plain", "*/*", new String[]{"image/*", "application/pdf"}));
-        assertFalse(MimeTypes.accepts("application/pdf", "image/*", new String[]{"application/pdf"}));
+    @Test public void mimeNormalizationPreservesConcreteTypes() {
         assertEquals("text/plain", MimeTypes.normalize("Text/Plain; charset=utf-8"));
         assertEquals("application/octet-stream", MimeTypes.normalize("*/*"));
     }
@@ -84,6 +79,8 @@ public class BridgeTest {
             assertTrue(roots.moveToFirst());
             assertEquals(FileStore.ROOT, roots.getString(roots.getColumnIndexOrThrow(
                     DocumentsContract.Root.COLUMN_DOCUMENT_ID)));
+            assertEquals("File Bridge", roots.getString(roots.getColumnIndexOrThrow(
+                    DocumentsContract.Root.COLUMN_TITLE)));
         }
         try (Cursor files = provider.queryChildDocuments(FileStore.ROOT,
                 new String[]{OpenableColumns.DISPLAY_NAME}, (String) null)) {
@@ -117,13 +114,13 @@ public class BridgeTest {
         CancellationSignal signal = new CancellationSignal();
         signal.cancel();
         registerFixture(createSource("cancel.txt", 16), false);
-        assertThrows(OperationCanceledException.class, () -> store.importUri(Uri.parse("content://fixture/item"), signal));
+        assertThrows(OperationCanceledException.class, () -> store.importUri(Uri.parse("content://fixture/item"), null, signal));
         assertTrue(store.list().isEmpty());
     }
 
     @Test public void copiedImportSurvivesLossOfItsOriginal() throws Exception {
         FileStore.Entry original = sample();
-        FileStore.Entry copy = store.importUri(store.uri(original), new CancellationSignal());
+        FileStore.Entry copy = store.importUri(store.uri(original), null, new CancellationSignal());
         assertNotEquals(original.id, copy.id);
         assertTrue(original.file.delete());
         assertTrue(store.get(copy.id).file.isFile());
@@ -135,7 +132,7 @@ public class BridgeTest {
     @Test public void deniedSourceDoesNotCreateAnImport() throws Exception {
         registerFixture(null, true);
         assertThrows(SecurityException.class, () -> store.importUri(
-                Uri.parse("content://fixture/item"), new CancellationSignal()));
+                Uri.parse("content://fixture/item"), null, new CancellationSignal()));
         assertTrue(store.list().isEmpty());
     }
 
@@ -143,7 +140,7 @@ public class BridgeTest {
         File source = createSource("large.bin", 101L * 1024 * 1024);
         try {
             registerFixture(source, false);
-            FileStore.Entry entry = store.importUri(Uri.parse("content://fixture/item"), new CancellationSignal());
+            FileStore.Entry entry = store.importUri(Uri.parse("content://fixture/item"), null, new CancellationSignal());
             assertEquals(source.length(), entry.size);
             assertEquals(1, store.list().size());
         } finally { source.delete(); }
@@ -153,7 +150,7 @@ public class BridgeTest {
         registerFixture(createSource("small.bin", 64 * 1024), false);
         FileStore limited = new FileStore(RuntimeEnvironment.getApplication(), directory -> FileStore.SPACE_RESERVE);
         assertThrows(FileStore.NoSpaceException.class, () -> limited.importUri(
-                Uri.parse("content://fixture/item"), new CancellationSignal()));
+                Uri.parse("content://fixture/item"), null, new CancellationSignal()));
         assertTrue(store.list().isEmpty());
     }
 
@@ -163,7 +160,7 @@ public class BridgeTest {
         FileStore limited = new FileStore(RuntimeEnvironment.getApplication(), directory ->
                 checks.incrementAndGet() < 3 ? Long.MAX_VALUE : FileStore.SPACE_RESERVE);
         assertThrows(FileStore.NoSpaceException.class, () -> limited.importUri(
-                Uri.parse("content://fixture/item"), new CancellationSignal()));
+                Uri.parse("content://fixture/item"), null, new CancellationSignal()));
         assertTrue(store.list().isEmpty());
         assertEquals(0, new File(RuntimeEnvironment.getApplication().getFilesDir(), FileStore.ROOT).listFiles().length);
     }
@@ -199,7 +196,7 @@ public class BridgeTest {
         File file = createSource("uri-bridge-sample.txt", 0);
         java.nio.file.Files.write(file.toPath(), "Hello from URI Bridge.\n".getBytes(StandardCharsets.UTF_8));
         registerFixture(file, false);
-        return store.importUri(Uri.parse("content://fixture/item"), new CancellationSignal());
+        return store.importUri(Uri.parse("content://fixture/item"), null, new CancellationSignal());
     }
 
     private void registerFixture(File source, boolean denied) {
@@ -223,7 +220,8 @@ public class BridgeTest {
                 return cursor;
             }
             @Override public String getType(Uri uri) {
-                return source != null && source.getName().endsWith(".txt") ? "text/plain" : "application/octet-stream";
+                if (source != null && source.getName().endsWith(".txt")) return "text/plain";
+                return "application/octet-stream";
             }
             @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }
             @Override public int delete(Uri uri, String selection, String[] args) { throw new UnsupportedOperationException(); }
@@ -241,34 +239,97 @@ public class BridgeTest {
         ShadowContentResolver.registerProviderInternal("fixture", fixture);
     }
 
-    @Test public void pickerReturnsOwnedUriWithReadGrantAndClipData() throws Exception {
-        sample();
-        Intent request = new Intent(Intent.ACTION_GET_CONTENT).setType("text/plain");
-        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, request).setup()) {
+    @Test public void androidResolvesFileBridgeForShareAndOpenWithButNotWebOrPickerShortcuts() {
+        Context context = RuntimeEnvironment.getApplication();
+        assertEquals("cl.tri.filebridge", context.getPackageName());
+        PackageManager pm = context.getPackageManager();
+        for (String mime : Arrays.asList("image/jpeg", "application/pdf", "application/zip", "application/octet-stream")) {
+            assertNotNull(pm.resolveActivity(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(Uri.parse("content://fixture/item"), mime).setPackage(context.getPackageName()),
+                    PackageManager.MATCH_DEFAULT_ONLY));
+            assertNotNull(pm.resolveActivity(new Intent(Intent.ACTION_SEND)
+                    .setType(mime).setPackage(context.getPackageName()), PackageManager.MATCH_DEFAULT_ONLY));
+        }
+        assertNull(pm.resolveActivity(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.parse("https://example.com/a.pdf"), "application/pdf")
+                .setPackage(context.getPackageName()), PackageManager.MATCH_DEFAULT_ONLY));
+        assertNull(pm.resolveActivity(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE).setPackage(context.getPackageName()),
+                PackageManager.MATCH_DEFAULT_ONLY));
+    }
+
+    @Test public void openingAStagedCopyGrantsReadAccessAndExcludesFileBridge() throws Exception {
+        FileStore.Entry entry = sample();
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();
             ListView files = activity.findViewById(R.id.file_list);
             awaitFiles(activity);
             assertEquals(3, files.getAdapter().getCount());
             files.performItemClick(files.getAdapter().getView(1, null, files), 1, 0);
-            assertEquals(Activity.RESULT_OK, shadowOf(activity).getResultCode());
-            Intent result = shadowOf(activity).getResultIntent();
-            assertEquals(store.authority(), result.getData().getAuthority());
-            assertEquals("text/plain", result.getType());
-            assertEquals(result.getData(), result.getClipData().getItemAt(0).getUri());
+            Intent chooser = shadowOf(activity).getNextStartedActivity();
+            assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+            assertArrayEquals(new ComponentName[]{activity.getComponentName()},
+                    chooser.getParcelableArrayExtra(Intent.EXTRA_EXCLUDE_COMPONENTS));
+            Intent view = chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+            assertEquals(Intent.ACTION_VIEW, view.getAction());
+            assertEquals(store.uri(entry), view.getData());
+            assertEquals("text/plain", view.getType());
+            assertEquals(view.getData(), view.getClipData().getItemAt(0).getUri());
             assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    result.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+                    view.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
         }
     }
 
-    @Test public void pickerHidesFilesWithTheWrongMimeType() throws Exception {
-        sample();
-        Intent request = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+    @Test public void openWithStagesTheFileForTheDocumentsProvider() throws Exception {
+        File source = createSource("report", 0);
+        byte[] expected = "%PDF-1.7\nStaged report".getBytes(StandardCharsets.UTF_8);
+        java.nio.file.Files.write(source.toPath(), expected);
+        registerFixture(source, false);
+        Intent request = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.parse("content://fixture/item"), "application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            awaitFiles(controller.get());
+            controller.newIntent(request);
+            awaitFiles(controller.get());
+            assertTrue(source.delete());
+            try (Cursor files = provider.queryChildDocuments(FileStore.ROOT, null, (String) null)) {
+                assertEquals(1, files.getCount());
+                assertTrue(files.moveToFirst());
+                assertEquals("report", files.getString(files.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)));
+                String id = files.getString(files.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID));
+                assertEquals("application/pdf", provider.getDocumentType(id));
+                try (java.io.DataInputStream input = new java.io.DataInputStream(
+                        new ParcelFileDescriptor.AutoCloseInputStream(provider.openDocument(id, "r", null)))) {
+                    byte[] actual = new byte[expected.length];
+                    input.readFully(actual);
+                    assertArrayEquals(expected, actual);
+                    assertEquals(-1, input.read());
+                }
+            }
+        }
+    }
+
+    @Test public void openWithDoesNotRestageAnExistingDocument() throws Exception {
+        FileStore.Entry entry = sample();
+        Intent request = new Intent(Intent.ACTION_VIEW).setDataAndType(store.uri(entry), entry.mime);
         try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, request).setup()) {
-            MainActivity activity = controller.get();
-            ListView files = activity.findViewById(R.id.file_list);
-            awaitFiles(activity);
-            assertEquals(2, files.getAdapter().getCount());
-            assertEquals(Activity.RESULT_CANCELED, shadowOf(activity).getResultCode());
+            awaitFiles(controller.get());
+            assertEquals(1, store.list().size());
+            assertEquals(entry.id, store.list().get(0).id);
+            android.widget.TextView status = controller.get().findViewById(R.id.status);
+            assertEquals(controller.get().getString(R.string.already_staged), status.getText().toString());
+        }
+    }
+
+    @Test public void textOnlyShareDoesNotStageAFile() throws Exception {
+        Intent request = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "content://fixture/item");
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, request).setup()) {
+            awaitFiles(controller.get());
+            assertTrue(store.list().isEmpty());
+            android.widget.TextView status = controller.get().findViewById(R.id.status);
+            assertEquals(controller.get().getString(R.string.no_incoming_file), status.getText().toString());
         }
     }
     private void awaitFiles(MainActivity activity) throws Exception {
@@ -292,7 +353,7 @@ public class BridgeTest {
         try {
             java.util.concurrent.atomic.AtomicInteger detachedCalls = new java.util.concurrent.atomic.AtomicInteger();
             model.observe(detachedCalls::incrementAndGet);
-            model.importUri(Uri.parse("content://fixture/item"));
+            model.importUri(Uri.parse("content://fixture/item"), null);
             model.detach();
             int before = detachedCalls.get();
             awaitIdle(model);
@@ -300,7 +361,6 @@ public class BridgeTest {
             java.util.concurrent.atomic.AtomicInteger newCalls = new java.util.concurrent.atomic.AtomicInteger();
             model.observe(newCalls::incrementAndGet);
             assertEquals(1, newCalls.get());
-            assertNotNull(model.imported);
             assertEquals(1, model.entries.size());
         } finally { model.close(); }
     }

@@ -1,24 +1,7 @@
 # Release setup
 
-The source is prepared for GitHub Releases. It has not been uploaded to a
-repository or published. You own the repository and the permanent signing key.
-
-## First release
-
-Create an empty GitHub repository, then run these commands from the directory
-containing `settings.gradle` and `.github`:
-
-```sh
-git init -b main
-git add .
-git commit -m "Prepare URI Bridge 1.0.0"
-git remote add origin https://github.com/OWNER/REPOSITORY.git
-git push -u origin main
-```
-
-Replace `OWNER/REPOSITORY` with your repository. Choose the source license and
-repository contact information you want before making the source public; this
-bundle does not assign a license on your behalf.
+The source is prepared for GitHub Releases. You own the repository and the
+permanent signing key. Before tagging, push the release commit to the repository.
 
 ## Signing key and repository secrets
 
@@ -64,8 +47,7 @@ versionName=1.0.0
 versionCode=2
 ```
 
-The version code is greater than the PoC's code of 1. For each future release,
-bump both fields and commit the change. Codes must increase for every public
+For each future release, bump both fields and commit the change. Codes must increase for every public
 update; version names use stable `MAJOR.MINOR.PATCH` syntax.
 
 Run the checks and complete the device checks, then publish the tag:
@@ -73,7 +55,7 @@ Run the checks and complete the device checks, then publish the tag:
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug
 python3 scripts/release.py check --tag v1.0.0
-git tag -a v1.0.0 -m "URI Bridge 1.0.0"
+git tag -a v1.0.0 -m "File Bridge 1.0.0"
 git push origin v1.0.0
 ```
 
@@ -81,7 +63,7 @@ The tag must match `v` plus `versionName` exactly. `v1.0`, prerelease suffixes,
 and mismatched tags fail validation. The release job runs independently of
 branch CI and repeats tests and lint before creating signed assets.
 
-On success, the GitHub Release contains `uri-bridge-1.0.0.apk` and `SHA256SUMS`.
+On success, the GitHub Release contains `file-bridge-1.0.0.apk` and `SHA256SUMS`.
 GitHub also provides the tag's standard source archives. No personal access
 token is required: only the final publication job has `contents: write`.
 
@@ -109,12 +91,9 @@ Gradle rejects a partially configured signing environment. Never distribute
 
 ## Moving from the PoC
 
-The app keeps the `dev.uribridge` package and its existing file format. A build
-signed with the same key can update it while preserving imported copies.
-Your first public release will use your permanent key, which differs from the
-PoC debug key. Android requires uninstalling the PoC first. **Uninstalling
-removes its copies**: use each file's Share action to save anything you need
-before switching. Original files in their source apps are unaffected.
+File Bridge (`cl.tri.filebridge`) installs separately from URI Bridge
+(`dev.uribridge`). It doesn't migrate the prototype's staged copies. If you
+have copies to keep, use Share to move them before uninstalling the prototype.
 
 This workflow publishes APKs to GitHub. It does not publish to Google Play or
 configure Play App Signing.

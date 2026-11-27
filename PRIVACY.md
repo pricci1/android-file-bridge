@@ -1,11 +1,11 @@
 # Privacy
 
-URI Bridge operates entirely on your device. The application has no Internet
+File Bridge operates entirely on your device. The application has no Internet
 permission, analytics, advertising, account system, or third-party runtime SDKs.
 
-The app reads a URI you submit or a file you explicitly share or choose. Reading
-is subject to Android and the source provider's permissions. The clipboard is
-read only when you tap **Paste**; it is not monitored in the background.
+The app reads files you explicitly share, open with File Bridge, or choose from
+its import button. Reading is subject to Android and the source provider's
+permissions. The app does not read the clipboard.
 
 An import creates a full private copy of the file. Metadata contains only its
 display name and MIME type. The original URI is not stored in file metadata.

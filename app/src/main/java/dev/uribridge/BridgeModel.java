@@ -28,14 +28,13 @@ final class BridgeModel {
     int message;
     String messageArgument;
     boolean error;
-    FileStore.Entry imported;
 
     BridgeModel(Context context) { store = new FileStore(context); }
     void observe(Runnable callback) { observer = callback; notifyObserver(); }
     void detach() { observer = null; }
 
     void refresh() { execute(signal -> null, 0, 0, false); }
-    void importUri(Uri uri) { execute(signal -> store.importUri(uri, signal),
+    void importUri(Uri uri, String mimeHint) { execute(signal -> store.importUri(uri, mimeHint, signal),
             R.string.importing, R.string.imported_status, true); }
     void delete(FileStore.Entry entry) { execute(signal -> {
         store.delete(entry.id); return null;
@@ -90,7 +89,6 @@ final class BridgeModel {
                     messageArgument = completed == null ? null : completed.name;
                     error = false;
                 }
-                imported = completed;
                 notifyObserver();
             });
         });

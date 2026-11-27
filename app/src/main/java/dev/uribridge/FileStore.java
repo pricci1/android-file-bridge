@@ -70,22 +70,15 @@ final class FileStore {
         this.space = space;
     }
 
-    static Uri parse(String text) {
-        if (text == null) throw new IllegalArgumentException("A content URI is required");
-        Uri uri = Uri.parse(text.trim());
-        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || !uri.isHierarchical()
-                || uri.getAuthority() == null || uri.getAuthority().trim().isEmpty()) {
-            throw new IllegalArgumentException("A content URI is required");
-        }
-        return uri;
-    }
-
     String authority() { return context.getPackageName() + ".documents"; }
     Uri uri(Entry entry) { return documentUri(entry.id); }
     private Uri documentUri(String id) { return DocumentsContract.buildDocumentUri(authority(), id); }
 
-    Entry importUri(Uri uri, CancellationSignal signal) throws IOException {
-        parse(uri.toString());
+    Entry importUri(Uri uri, String mimeHint, CancellationSignal signal) throws IOException {
+        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || !uri.isHierarchical()
+                || uri.getAuthority() == null || uri.getAuthority().trim().isEmpty()) {
+            throw new IllegalArgumentException("A content URI is required");
+        }
         signal.throwIfCanceled();
         ContentResolver resolver = context.getContentResolver();
         String name = "imported-file";
@@ -106,7 +99,9 @@ final class FileStore {
         String mime = null;
         try { mime = resolver.getType(uri); }
         catch (IllegalArgumentException | UnsupportedOperationException | SecurityException ignored) { }
-        if (mime == null || mime.equals("application/octet-stream")) {
+        mime = MimeTypes.normalize(mime);
+        if (mime.equals("application/octet-stream")) mime = MimeTypes.normalize(mimeHint);
+        if (mime.equals("application/octet-stream")) {
             int dot = name.lastIndexOf('.');
             if (dot >= 0) mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
                     name.substring(dot + 1).toLowerCase(Locale.ROOT));

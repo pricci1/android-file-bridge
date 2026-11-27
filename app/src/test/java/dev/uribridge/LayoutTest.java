@@ -7,7 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Looper;
 import android.view.View;
-import android.widget.EditText;
+import android.widget.Button;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -24,12 +24,12 @@ import java.io.FileOutputStream;
 @Config(sdk = 35, qualifiers = "w360dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class LayoutTest {
-    @Test public void compactLayoutKeepsTheInputAndActionsVisible() throws Exception {
+    @Test public void compactLayoutKeepsImportReachable() throws Exception {
         render("light");
     }
 
     @Test @Config(qualifiers = "w360dp-h800dp-night-mdpi")
-    public void darkLayoutKeepsTheInputAndActionsVisible() throws Exception {
+    public void darkLayoutKeepsImportReachable() throws Exception {
         render("dark");
     }
 
@@ -53,11 +53,10 @@ public class LayoutTest {
             root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
             root.layout(0, 0, 360, 800);
-            EditText input = activity.findViewById(R.id.uri_input);
-            assertNotNull(input);
-            assertTrue(input.isShown());
-            assertTrue(activity.findViewById(R.id.import_uri).isShown());
-            assertTrue(input.getWidth() > 0);
+            Button importFile = activity.findViewById(R.id.pick_import);
+            assertTrue(importFile.isShown());
+            assertTrue(importFile.getGlobalVisibleRect(new android.graphics.Rect()));
+            assertTrue(importFile.getHeight() >= 48);
             Bitmap bitmap = Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888);
             root.draw(new Canvas(bitmap));
             File directory = new File(System.getProperty("uribridge.screenshots"));

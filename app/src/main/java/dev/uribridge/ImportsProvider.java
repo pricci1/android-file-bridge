@@ -33,7 +33,7 @@ public final class ImportsProvider extends DocumentsProvider {
         MatrixCursor.RowBuilder row = cursor.newRow();
         row.add(Root.COLUMN_ROOT_ID, FileStore.ROOT);
         row.add(Root.COLUMN_DOCUMENT_ID, FileStore.ROOT);
-        row.add(Root.COLUMN_TITLE, getContext().getString(R.string.imports_source));
+        row.add(Root.COLUMN_TITLE, getContext().getString(R.string.app_name));
         row.add(Root.COLUMN_SUMMARY, getContext().getString(R.string.imports_summary));
         row.add(Root.COLUMN_MIME_TYPES, "*/*");
         row.add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_IS_CHILD);
