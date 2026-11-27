@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+scratch="$PWD/.amp/in/orb-backup/android-setup"
+jdk="$HOME/.local/share/file-bridge/jdk-17"
+if [[ ! -x "$jdk/bin/javac" ]]; then
+    echo 'Installing JDK 17'
+    mkdir -p "$scratch" "$jdk"
+    archive="$scratch/temurin-17.tar.gz"
+    curl --fail --silent --show-error --location --retry 3 \
+        'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' -o "$archive"
+    echo "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  $archive" | sha256sum --check
+    tar -xzf "$archive" --strip-components=1 -C "$jdk"
+    rm "$archive"
+fi
+export JAVA_HOME="$jdk"
+
+sdk="$HOME/Android/Sdk"
+tools="$sdk/cmdline-tools/12.0"
+if [[ ! -x "$tools/bin/sdkmanager" ]]; then
+    echo 'Installing Android command-line tools 12.0'
+    mkdir -p "$scratch" "$sdk/cmdline-tools"
+    archive="$scratch/commandlinetools.zip"
+    curl --fail --silent --show-error --location --retry 3 \
+        https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$archive"
+    echo "d313adb7aedccf6cf0cfca51ec180f0059f5f8f8  $archive" | sha1sum --check
+    unzip -qo "$archive" -d "$scratch"
+    mv "$scratch/cmdline-tools" "$tools"
+    rm "$archive"
+fi
+
+if [[ ! -f "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/35.0.0/aapt" || ! -x "$sdk/platform-tools/adb" ]]; then
+    echo 'Installing Android SDK Platform 35, Build Tools 35.0.0, and adb'
+    # sdkmanager exits once all prompts are answered; yes then receives SIGPIPE.
+    set +o pipefail
+    yes | "$tools/bin/sdkmanager" --sdk_root="$sdk" --licenses >/dev/null
+    set -o pipefail
+    "$tools/bin/sdkmanager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0' platform-tools
+fi
+
+if [[ ! -f local.properties ]]; then
+    printf 'sdk.dir=%s\n' "$sdk" > local.properties
+fi
+
+marker='# File Bridge Android toolchain'
+if ! grep -Fxq "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+    cat >> "$HOME/.bash_profile" <<EOF
+
+$marker
+if [[ "\$PWD" == "$PWD" || "\$PWD" == "$PWD/"* ]]; then
+    export JAVA_HOME="$jdk" ANDROID_HOME="$sdk"
+    export PATH="\$JAVA_HOME/bin:\$ANDROID_HOME/platform-tools:\$PATH"
+fi
+EOF
+fi
+
+echo 'Warming Gradle and Android build dependencies'
+./gradlew --no-daemon :app:assembleDebug
