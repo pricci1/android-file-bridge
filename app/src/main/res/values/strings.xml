@@ -16,7 +16,7 @@
     <string name="no_viewer">No app can open this file. You can still select it from another app’s file picker.</string>
     <string name="delete_title">Delete all imported copies?</string>
     <string name="delete_one_title">Delete this copy?</string>
-    <string name="delete_message">Existing links to these copies will stop working. Original files are unaffected.</string>
+    <string name="delete_message">This also deletes pinned copies. Existing links will stop working. Original files are unaffected.</string>
     <string name="delete_one_message">Delete %1$s from File Bridge? Existing links to this copy will stop working. The original is unaffected.</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
@@ -31,6 +31,22 @@
     <string name="open">Open</string>
     <string name="share">Share</string>
     <string name="file_options">Options for %1$s</string>
+    <string name="retention_menu">Auto-delete…</string>
+    <string name="retention_title">Auto-delete unpinned files</string>
+    <string name="retention_saved">Auto-delete setting saved.</string>
+    <string name="save">Save</string>
+    <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
+    <string name="pinned">Pinned</string>
+    <string name="pin_updated">Pin updated.</string>
+    <string name="unpin_warning">An unpinned copy can be deleted immediately if it’s already older than your auto-delete limit.</string>
+    <string-array name="retention_options">
+        <item>Off — keep until deleted</item>
+        <item>1 hour after staging</item>
+        <item>1 day after staging</item>
+        <item>7 days after staging</item>
+        <item>30 days after staging</item>
+    </string-array>
     <string name="about">About</string>
     <string name="about_title">File Bridge %1$s</string>
     <string name="about_message">Staged files are copies in private app storage. They use space until deleted or the app is uninstalled. Originals are unchanged.\n\nNo network access, analytics, or broad storage permissions. File Bridge can only read files it has permission to access.</string>

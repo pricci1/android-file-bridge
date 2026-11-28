@@ -21,6 +21,7 @@ final class BridgeModel {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Runnable observer;
     private CancellationSignal cancellation;
+    private boolean refreshPending;
     private volatile boolean closed;
     List<FileStore.Entry> entries = Collections.emptyList();
     boolean busy;
@@ -33,7 +34,10 @@ final class BridgeModel {
     void observe(Runnable callback) { observer = callback; notifyObserver(); }
     void detach() { observer = null; }
 
-    void refresh() { execute(signal -> null, 0, 0, false); }
+    void refresh() {
+        if (busy) { refreshPending = true; return; }
+        execute(signal -> { store.restoreCleanupJob(); return null; }, 0, 0, false);
+    }
     void importUri(Uri uri, String mimeHint) { execute(signal -> store.importUri(uri, mimeHint, signal),
             R.string.importing, R.string.imported_status, true); }
     void delete(FileStore.Entry entry) { execute(signal -> {
@@ -41,6 +45,12 @@ final class BridgeModel {
     }, R.string.deleting, R.string.deleted_one, false); }
     void clear() { execute(signal -> { store.clear(); return null; },
             R.string.deleting, R.string.deleted, false); }
+    void setPinned(FileStore.Entry entry, boolean pinned) { execute(signal -> {
+        store.setPinned(entry.id, pinned); return null;
+    }, 0, R.string.pin_updated, false); }
+    void setRetentionHours(int hours) { execute(signal -> {
+        store.setRetentionHours(hours); return null;
+    }, 0, R.string.retention_saved, false); }
 
     void show(int text, String argument, boolean isError) {
         message = text;
@@ -90,6 +100,10 @@ final class BridgeModel {
                     error = false;
                 }
                 notifyObserver();
+                if (refreshPending) {
+                    refreshPending = false;
+                    refresh();
+                }
             });
         });
     }

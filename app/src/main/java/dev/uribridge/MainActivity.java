@@ -6,10 +6,13 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.database.ContentObserver;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.text.TextUtils;
 import android.text.format.Formatter;
@@ -34,6 +37,11 @@ import java.util.List;
 public final class MainActivity extends Activity {
     private static final int PICK_IMPORT = 10;
     private static final int MENU_CLEAR = 2;
+    private static final int MENU_RETENTION = 4;
+    private static final int[] RETENTION_HOURS = {0, 1, 24, 168, 720};
+    private final ContentObserver filesChanged = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) { model.refresh(); }
+    };
     private FileStore store;
     private BridgeModel model;
     private TextView status;
@@ -51,10 +59,12 @@ public final class MainActivity extends Activity {
         if (model == null) model = new BridgeModel(this);
         setContentView(R.layout.activity_main);
         toolbar = findViewById(R.id.toolbar);
+        toolbar.getMenu().add(Menu.NONE, MENU_RETENTION, Menu.NONE, R.string.retention_menu);
         toolbar.getMenu().add(Menu.NONE, MENU_CLEAR, Menu.NONE, R.string.clear);
         toolbar.getMenu().add(Menu.NONE, 3, Menu.NONE, R.string.about);
         toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_CLEAR) confirmDelete(null);
+            else if (item.getItemId() == MENU_RETENTION) chooseRetention();
             else new AlertDialog.Builder(this)
                     .setTitle(getString(R.string.about_title, BuildConfig.VERSION_NAME))
                     .setMessage(R.string.about_message).setPositiveButton(R.string.done, null).show();
@@ -94,6 +104,16 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (model != null && !isFinishing()) model.refresh();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        getContentResolver().registerContentObserver(store.childrenUri(), false, filesChanged);
+    }
+
+    @Override protected void onStop() {
+        getContentResolver().unregisterContentObserver(filesChanged);
+        super.onStop();
     }
 
     private void applyInsets() {
@@ -175,6 +195,7 @@ public final class MainActivity extends Activity {
         header.findViewById(R.id.progress).setVisibility(busy ? View.VISIBLE : View.GONE);
         header.findViewById(R.id.cancel_import).setVisibility(model.importing ? View.VISIBLE : View.GONE);
         MenuItem clear = toolbar.getMenu().findItem(MENU_CLEAR);
+        toolbar.getMenu().findItem(MENU_RETENTION).setEnabled(!busy);
         clear.setVisible(!model.entries.isEmpty());
         clear.setEnabled(!busy);
         if (model.message != 0) {
@@ -222,8 +243,32 @@ public final class MainActivity extends Activity {
             startActivity(Intent.createChooser(share, getString(R.string.share)));
             return true;
         });
+        menu.getMenu().add(entry.pinned ? R.string.unpin : R.string.pin).setOnMenuItemClickListener(item -> {
+            if (entry.pinned && store.retentionHours() != 0) {
+                new AlertDialog.Builder(this).setTitle(R.string.unpin)
+                        .setMessage(R.string.unpin_warning).setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.unpin, (dialog, which) -> model.setPinned(entry, false)).show();
+            } else model.setPinned(entry, !entry.pinned);
+            return true;
+        });
         menu.getMenu().add(R.string.delete).setOnMenuItemClickListener(item -> { confirmDelete(entry); return true; });
         menu.show();
+    }
+
+    private void chooseRetention() {
+        if (model.busy) return;
+        int current = 0;
+        int hours = store.retentionHours();
+        for (int i = 0; i < RETENTION_HOURS.length; i++) {
+            if (RETENTION_HOURS[i] == hours) current = i;
+        }
+        new AlertDialog.Builder(this).setTitle(R.string.retention_title)
+                .setSingleChoiceItems(R.array.retention_options, current, (dialog, which) -> {})
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save, (dialog, which) -> {
+                    int selected = ((AlertDialog) dialog).getListView().getCheckedItemPosition();
+                    model.setRetentionHours(RETENTION_HOURS[selected]);
+                }).show();
     }
 
     private void confirmDelete(FileStore.Entry entry) {
@@ -254,6 +299,7 @@ public final class MainActivity extends Activity {
             row.title.setText(entry.name);
             row.detail.setText(getString(R.string.file_info, entry.mime,
                     Formatter.formatShortFileSize(MainActivity.this, entry.size)));
+            row.pin.setVisibility(entry.pinned ? View.VISIBLE : View.GONE);
             row.more.setEnabled(!model.busy);
             row.more.setContentDescription(getString(R.string.file_options, entry.name));
             row.more.setOnClickListener(view -> options(view, entry));
@@ -265,6 +311,7 @@ public final class MainActivity extends Activity {
         final LinearLayout root = new LinearLayout(MainActivity.this);
         final TextView title = new TextView(MainActivity.this);
         final TextView detail = new TextView(MainActivity.this);
+        final TextView pin = new TextView(MainActivity.this);
         final ImageButton more = new ImageButton(MainActivity.this);
         Row() {
             root.setGravity(Gravity.CENTER_VERTICAL);
@@ -282,6 +329,10 @@ public final class MainActivity extends Activity {
             detail.setEllipsize(TextUtils.TruncateAt.END);
             text.addView(title);
             text.addView(detail);
+            pin.setText(R.string.pinned);
+            pin.setTextSize(14);
+            pin.setTextColor(getColor(R.color.primary));
+            text.addView(pin);
             root.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             more.setImageResource(R.drawable.ic_more);
             more.setImageTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.muted)));

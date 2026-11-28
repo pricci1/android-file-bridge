@@ -3,7 +3,7 @@
 A small, offline Android utility for staging a file from one app and picking
 it from another app.
 
-**Version 1.0.0 · Android 8.0+ · No runtime dependencies or requested permissions.**
+**Version 1.0.0 · Android 8.0+ · No runtime dependencies, network access, or broad storage permissions.**
 
 ## Use
 
@@ -13,7 +13,12 @@ it from another app.
 - In the destination app, open Android's system file picker, choose
   **File Bridge** from its sources, and select the staged copy.
 - Tap a staged file in File Bridge to open it in another app. Its options menu
-  offers **Open**, **Share**, and **Delete**. Use the top menu to delete all copies.
+  offers **Open**, **Share**, **Pin**, and **Delete**. Use the top menu to delete all copies.
+- Set **⋮ → Auto-delete** to 1 hour, 1 day, 7 days, or 30 days after staging.
+  It's off by default. Pinned copies are exempt from auto-delete, but can still
+  be deleted manually. Unpinning or shortening the limit can delete older copies
+  immediately. Android may defer background cleanup; reopening the app or the
+  File Bridge picker source also checks for expired copies.
 
 Imports are private copies and occupy device storage until deleted or the app
 is uninstalled. Originals are unchanged. The app shows the copies' total size.

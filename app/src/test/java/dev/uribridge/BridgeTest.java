@@ -3,6 +3,7 @@ package dev.uribridge;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -171,6 +172,82 @@ public class BridgeTest {
         store.delete(first.id);
         assertThrows(FileNotFoundException.class, () -> store.get(first.id));
         assertEquals(second.id, store.list().get(0).id);
+    }
+
+    @Test public void ageLimitDeletesOnlyExpiredUnpinnedCopiesAndBlocksTheirLinks() throws Exception {
+        FileStore.Entry older = sample();
+        FileStore.Entry pinned = sample();
+        FileStore.Entry newer = sample();
+        long now = System.currentTimeMillis();
+        assertTrue(new File(older.file.getParentFile(), "metadata.json").setLastModified(now - 3_660_000));
+        assertTrue(new File(pinned.file.getParentFile(), "metadata.json").setLastModified(now - 7_200_000));
+        assertTrue(new File(newer.file.getParentFile(), "metadata.json").setLastModified(now - 3_540_000));
+        assertEquals(3, store.list().size()); // Off is the default.
+        store.setPinned(pinned.id, true);
+        store.setRetentionHours(1);
+        FileStore reopened = new FileStore(RuntimeEnvironment.getApplication());
+        assertTrue(reopened.get(pinned.id).pinned);
+        assertThrows(FileNotFoundException.class, () -> provider.openDocument(older.id, "r", null));
+        try (Cursor files = provider.queryChildDocuments(FileStore.ROOT,
+                new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, (String) null)) {
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            while (files.moveToNext()) ids.add(files.getString(0));
+            assertEquals(new java.util.HashSet<>(Arrays.asList(pinned.id, newer.id)), ids);
+        }
+        assertFalse(older.file.exists());
+        reopened.setPinned(pinned.id, false);
+        assertEquals(newer.id, reopened.list().get(0).id);
+        assertFalse(pinned.file.exists());
+    }
+
+    @Test public void retentionSchedulesPersistedCleanupAndOffCancelsIt() throws Exception {
+        JobScheduler jobs = RuntimeEnvironment.getApplication().getSystemService(JobScheduler.class);
+        assertTrue(jobs.getAllPendingJobs().isEmpty());
+        store.setRetentionHours(24);
+        store.setRetentionHours(168);
+        assertEquals(1, jobs.getAllPendingJobs().size());
+        assertTrue(jobs.getAllPendingJobs().get(0).isPersisted());
+        assertTrue(jobs.getAllPendingJobs().get(0).isPeriodic());
+        assertEquals(168, new FileStore(RuntimeEnvironment.getApplication()).retentionHours());
+        jobs.cancelAll(); // Simulate the scheduler state after a force-stop.
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            awaitFiles(controller.get());
+            assertEquals(1, jobs.getAllPendingJobs().size());
+        }
+        store.setRetentionHours(0);
+        assertTrue(jobs.getAllPendingJobs().isEmpty());
+        assertEquals(0, new FileStore(RuntimeEnvironment.getApplication()).retentionHours());
+    }
+
+    @Test public void currentBootExpiryUsesElapsedTimeRatherThanWallTime() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        android.provider.Settings.Global.putInt(context.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, 5);
+        store = new FileStore(context);
+        FileStore.Entry entry = sample();
+        File metadata = new File(entry.file.getParentFile(), "metadata.json");
+        assertTrue(metadata.setLastModified(System.currentTimeMillis() - 7_200_000));
+        store.setRetentionHours(1);
+        assertEquals(1, store.list().size());
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(1));
+        assertTrue(store.list().isEmpty());
+        assertFalse(entry.file.exists());
+    }
+
+    @Test public void failedSettingSaveLeavesOlderCopiesAndCleanupScheduleUntouched() throws Exception {
+        FileStore.Entry entry = sample();
+        assertTrue(new File(entry.file.getParentFile(), "metadata.json")
+                .setLastModified(System.currentTimeMillis() - 7_200_000));
+        Context context = RuntimeEnvironment.getApplication();
+        File prefs = new File(context.getApplicationInfo().dataDir, "shared_prefs");
+        if (prefs.isDirectory()) assertTrue(prefs.delete());
+        assertTrue(prefs.createNewFile());
+        try {
+            assertThrows(java.io.IOException.class, () -> store.setRetentionHours(1));
+            assertEquals(0, store.retentionHours());
+            assertEquals(1, store.list().size());
+            assertTrue(context.getSystemService(JobScheduler.class).getAllPendingJobs().isEmpty());
+            assertEquals(1, new FileStore(context).list(new CancellationSignal()).size());
+        } finally { assertTrue(prefs.delete()); }
     }
 
     @Test public void abandonedCopiesAndBrokenImportsCanBeCleared() throws Exception {

@@ -1,14 +1,20 @@
 package dev.uribridge;
 
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.CancellationSignal;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.webkit.MimeTypeMap;
 
 import org.json.JSONException;
@@ -28,18 +34,23 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /** Private copies, published atomically. No source URI is retained. */
 final class FileStore {
     static final String ROOT = "imports";
     static final long SPACE_RESERVE = 1024L * 1024;
+    private static final int CLEANUP_JOB = 1;
+    private static final String RETENTION_HOURS = "retention_hours";
     private static final Object LOCK = new Object();
     private static final Set<String> ACTIVE = new HashSet<>();
     private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private final Context context;
     private final File directory;
     private final SpaceProbe space;
+    private final SharedPreferences settings;
+    private final int bootCount;
 
     interface SpaceProbe { long available(File directory); }
     static final class NoSpaceException extends IOException {}
@@ -51,14 +62,23 @@ final class FileStore {
         final File file;
         final long size;
         final long modified;
+        final long stagedAt;
+        final long stagedElapsed;
+        final int stagedBoot;
+        final boolean pinned;
 
-        Entry(String id, String name, String mime, File file) {
+        Entry(String id, String name, String mime, File file, long stagedAt,
+              long stagedElapsed, int stagedBoot, boolean pinned) {
             this.id = id;
             this.name = name;
             this.mime = mime;
             this.file = file;
             this.size = file.length();
             this.modified = file.lastModified();
+            this.stagedAt = stagedAt;
+            this.stagedElapsed = stagedElapsed;
+            this.stagedBoot = stagedBoot;
+            this.pinned = pinned;
         }
     }
 
@@ -68,11 +88,68 @@ final class FileStore {
         this.context = context.getApplicationContext();
         this.directory = new File(this.context.getFilesDir(), ROOT);
         this.space = space;
+        this.settings = this.context.getSharedPreferences("retention", Context.MODE_PRIVATE);
+        this.bootCount = Settings.Global.getInt(this.context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
     }
 
     String authority() { return context.getPackageName() + ".documents"; }
     Uri uri(Entry entry) { return documentUri(entry.id); }
+    Uri childrenUri() { return DocumentsContract.buildChildDocumentsUri(authority(), ROOT); }
     private Uri documentUri(String id) { return DocumentsContract.buildDocumentUri(authority(), id); }
+
+    int retentionHours() { return settings.getInt(RETENTION_HOURS, 0); }
+
+    void setRetentionHours(int hours) throws IOException {
+        synchronized (LOCK) {
+            int previous = retentionHours();
+            if (hours != 0) updateCleanupJob(hours);
+            if (!settings.edit().putInt(RETENTION_HOURS, hours).commit()) {
+                // A failed commit still changes the in-memory preferences. Restore the
+                // old policy before any reader or cleanup can acquire the store lock.
+                settings.edit().putInt(RETENTION_HOURS, previous).commit();
+                if (previous == 0) updateCleanupJob(0);
+                throw new IOException("Cannot save retention setting");
+            }
+            if (hours == 0) updateCleanupJob(0);
+        }
+    }
+
+    void restoreCleanupJob() throws IOException {
+        synchronized (LOCK) {
+            int hours = retentionHours();
+            if (hours != 0) updateCleanupJob(hours);
+        }
+    }
+
+    private void updateCleanupJob(int hours) throws IOException {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        if (hours == 0) scheduler.cancel(CLEANUP_JOB);
+        else if (scheduler.getPendingJob(CLEANUP_JOB) == null) {
+            JobInfo job = new JobInfo.Builder(CLEANUP_JOB, new ComponentName(context, CleanupJob.class))
+                    .setPeriodic(TimeUnit.MINUTES.toMillis(15)).setPersisted(true).build();
+            if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
+                throw new IOException("Cannot schedule cleanup");
+            }
+        }
+    }
+
+    private boolean isExpired(Entry entry, int hours, long now, long elapsed) {
+        if (hours == 0 || entry.pinned) return false;
+        long age = entry.stagedBoot >= 0 && entry.stagedBoot == bootCount && entry.stagedElapsed >= 0
+                ? elapsed - entry.stagedElapsed : entry.stagedAt > 0 ? now - entry.stagedAt : 0;
+        return age >= TimeUnit.HOURS.toMillis(hours);
+    }
+
+    void setPinned(String id, boolean pinned) throws IOException {
+        synchronized (LOCK) {
+            Entry entry = get(id);
+            File marker = new File(entry.file.getParentFile(), "pinned");
+            if (entry.pinned != pinned && !(pinned ? marker.createNewFile() : marker.delete())) {
+                throw new IOException("Cannot change pin");
+            }
+        }
+        notifyChanged();
+    }
 
     Entry importUri(Uri uri, String mimeHint, CancellationSignal signal) throws IOException {
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || !uri.isHierarchical()
@@ -152,6 +229,9 @@ final class FileStore {
             JSONObject metadata = new JSONObject();
             metadata.put("name", name);
             metadata.put("mime", mime);
+            long elapsed = SystemClock.elapsedRealtime();
+            metadata.put("stagedElapsed", elapsed);
+            metadata.put("stagedBoot", bootCount);
             try (FileOutputStream output = new FileOutputStream(new File(staging, "metadata.json"))) {
                 output.write(metadata.toString().getBytes(StandardCharsets.UTF_8));
                 output.getFD().sync();
@@ -161,7 +241,8 @@ final class FileStore {
                 if (!staging.renameTo(committed)) throw new IOException("Cannot finish import");
             }
             notifyChanged();
-            return new Entry(id, name, mime, new File(committed, "content"));
+            return new Entry(id, name, mime, new File(committed, "content"),
+                    new File(committed, "metadata.json").lastModified(), elapsed, bootCount, false);
         } catch (JSONException exception) {
             throw new IOException("Cannot save metadata", exception);
         } finally {
@@ -191,56 +272,85 @@ final class FileStore {
 
     Entry get(String id) throws FileNotFoundException {
         synchronized (LOCK) {
-            if (id == null || !ID.matcher(id).matches()) throw new FileNotFoundException("Unknown document");
-            File folder = new File(directory, id);
-            File payload = new File(folder, "content");
-            try {
-                File metadataFile = new File(folder, "metadata.json");
-                if (!payload.isFile() || metadataFile.length() > 8192) throw new IOException("Invalid import");
-                JSONObject metadata = new JSONObject(new String(Files.readAllBytes(
-                        metadataFile.toPath()), StandardCharsets.UTF_8));
-                return new Entry(id, cleanName(metadata.getString("name")),
-                        MimeTypes.normalize(metadata.getString("mime")), payload);
-            } catch (IOException | JSONException exception) {
-                throw new FileNotFoundException("Document no longer exists");
+            Entry entry = readEntry(id);
+            if (isExpired(entry, retentionHours(), System.currentTimeMillis(), SystemClock.elapsedRealtime())) {
+                throw new FileNotFoundException("Document expired");
             }
+            return entry;
+        }
+    }
+
+    private Entry readEntry(String id) throws FileNotFoundException {
+        if (id == null || !ID.matcher(id).matches()) throw new FileNotFoundException("Unknown document");
+        File folder = new File(directory, id);
+        File payload = new File(folder, "content");
+        try {
+            File metadataFile = new File(folder, "metadata.json");
+            if (!payload.isFile() || metadataFile.length() > 8192) throw new IOException("Invalid import");
+            JSONObject metadata = new JSONObject(new String(Files.readAllBytes(
+                    metadataFile.toPath()), StandardCharsets.UTF_8));
+            return new Entry(id, cleanName(metadata.getString("name")),
+                    MimeTypes.normalize(metadata.getString("mime")), payload, metadataFile.lastModified(),
+                    metadata.optLong("stagedElapsed", -1), metadata.optInt("stagedBoot", -1),
+                    new File(folder, "pinned").isFile());
+        } catch (IOException | JSONException exception) {
+            throw new FileNotFoundException("Document no longer exists");
         }
     }
 
     List<Entry> list() {
+        return list(null);
+    }
+
+    List<Entry> list(CancellationSignal stop) {
+        List<Entry> result = new ArrayList<>();
+        boolean changed = false;
         synchronized (LOCK) {
+            if (stop != null && stop.isCanceled()) return result;
             cleanupAbandoned();
-            List<Entry> result = new ArrayList<>();
+            int hours = retentionHours();
+            long now = System.currentTimeMillis();
+            long elapsed = SystemClock.elapsedRealtime();
             File[] children = directory.listFiles();
             if (children != null) for (File child : children) {
-                try { result.add(get(child.getName())); }
-                catch (FileNotFoundException ignored) { }
+                if (stop != null && stop.isCanceled()) break;
+                try {
+                    Entry entry = readEntry(child.getName());
+                    if (isExpired(entry, hours, now, elapsed)) {
+                        deleteLocked(entry.id);
+                        changed = true;
+                    } else result.add(entry);
+                } catch (IOException ignored) { }
             }
-            result.sort(Comparator.comparingLong((Entry entry) -> entry.modified).reversed()
-                    .thenComparing(entry -> entry.id));
-            return result;
         }
+        if (changed) notifyChanged();
+        result.sort(Comparator.comparingLong((Entry entry) -> entry.modified).reversed()
+                .thenComparing(entry -> entry.id));
+        return result;
     }
 
     void delete(String id) throws IOException {
-        synchronized (LOCK) {
-            if (id == null || !ID.matcher(id).matches()) throw new FileNotFoundException("Unknown document");
-            context.revokeUriPermission(documentUri(id), Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if (!deleteDirectory(new File(directory, id))) throw new IOException("Cannot delete import");
-        }
+        synchronized (LOCK) { deleteLocked(id); }
         notifyChanged();
     }
 
+    private void deleteLocked(String id) throws IOException {
+        if (id == null || !ID.matcher(id).matches()) throw new FileNotFoundException("Unknown document");
+        context.revokeUriPermission(documentUri(id), Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if (!deleteDirectory(new File(directory, id))) throw new IOException("Cannot delete import");
+    }
+
     void clear() throws IOException {
-        synchronized (LOCK) {
-            File[] children = directory.listFiles();
-            if (children != null) for (File child : children) {
-                if (ID.matcher(child.getName()).matches()) delete(child.getName());
+        try {
+            synchronized (LOCK) {
+                File[] children = directory.listFiles();
+                if (children != null) for (File child : children) {
+                    if (ID.matcher(child.getName()).matches()) deleteLocked(child.getName());
+                }
+                cleanupAbandoned();
             }
-            cleanupAbandoned();
-        }
-        notifyChanged();
+        } finally { notifyChanged(); }
     }
 
     private void cleanupAbandoned() {
@@ -260,7 +370,7 @@ final class FileStore {
 
     private void notifyChanged() {
         ContentResolver resolver = context.getContentResolver();
-        resolver.notifyChange(DocumentsContract.buildChildDocumentsUri(authority(), ROOT), null);
+        resolver.notifyChange(childrenUri(), null);
         resolver.notifyChange(DocumentsContract.buildRootsUri(authority()), null);
     }
 }

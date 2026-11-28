@@ -4,7 +4,6 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
-import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsContract.Root;
 import android.provider.DocumentsProvider;
@@ -53,8 +52,7 @@ public final class ImportsProvider extends DocumentsProvider {
         if (!FileStore.ROOT.equals(parentId)) throw new FileNotFoundException("Not a directory");
         MatrixCursor cursor = documents(projection);
         for (FileStore.Entry entry : store.list()) addEntry(cursor, entry);
-        cursor.setNotificationUri(getContext().getContentResolver(),
-                DocumentsContract.buildChildDocumentsUri(store.authority(), FileStore.ROOT));
+        cursor.setNotificationUri(getContext().getContentResolver(), store.childrenUri());
         return cursor;
     }
 
