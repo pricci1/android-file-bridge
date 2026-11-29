@@ -5,6 +5,14 @@ it from another app.
 
 **Version 1.0.0 · Android 8.0+ · No runtime dependencies, network access, or broad storage permissions.**
 
+## Install
+
+<!-- Obtainium badge from https://github.com/ImranR98/Obtainium/tree/b1c8ac6f2ab08497189721a788a5763e28ff64cd/assets/graphics -->
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522cl.tri.filebridge%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fpricci1%252Fandroid-file-bridge%2522%252C%2522author%2522%253A%2522pricci1%2522%252C%2522name%2522%253A%2522File%2520Bridge%2522%257D"><img src="docs/obtainium-badge.png" width="160" alt="Install with Obtainium"></a>
+
+Obtainium installs and updates File Bridge from its signed GitHub releases.
+You can also download the APK manually from [GitHub Releases](https://github.com/pricci1/android-file-bridge/releases).
+
 ## Use
 
 - In the source app, use **Share** or **Open with** and select **File Bridge**.

@@ -15,7 +15,8 @@ Let `keytool` prompt for passwords and certificate information. Keep an offline
 backup of the key and passwords: future updates need the same signing identity.
 No permanent release key has been generated or embedded in this bundle.
 
-Under repository **Settings → Secrets and variables → Actions**, add:
+Before pushing the first tag, add these four repository secrets in
+[GitHub Actions settings](https://github.com/pricci1/android-file-bridge/settings/secrets/actions):
 
 | Secret | Value |
 | --- | --- |
@@ -64,6 +65,9 @@ and mismatched tags fail validation. The release job runs independently of
 branch CI and repeats tests and lint before creating signed assets.
 
 On success, the GitHub Release contains `file-bridge-1.0.0.apk` and `SHA256SUMS`.
+The README's Obtainium button tracks this repository and picks up the APK from
+published releases. Keep one installable APK per release and use the same
+package ID and signing key for updates.
 GitHub also provides the tag's standard source archives. No personal access
 token is required: only the final publication job has `contents: write`.
 
@@ -88,6 +92,9 @@ Set all four environment variables, then build:
 
 Gradle rejects a partially configured signing environment. Never distribute
 `app-release-unsigned.apk`, or label a debug-signed test build as a public release.
+If you already installed a debug build of File Bridge, Android won't update it
+with the differently signed release APK. Save any staged copies you need before
+uninstalling the debug build and installing the release.
 
 ## Moving from the PoC
 
